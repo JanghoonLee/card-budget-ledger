@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="auto">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>카드 가계부</title>
+    <meta
+      name="description"
+      content="우리카드·토스뱅크·현대카드 결제 문자를 자동으로 분류하는 12월 예산 가계부"
+    />
+    <meta name="theme-color" content="#F2F4F6" />
+    <link rel="manifest" href="manifest.json" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <link rel="icon" href="icons/favicon.svg" type="image/svg+xml" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="가계부" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="stylesheet" href="css/styles.css?v=8" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="logo" aria-hidden="true">₩</span>
+          <div class="brand-text">
+            <h1 id="appTitle">12월 가계부</h1>
+            <p id="syncLine" class="sync">이 기기에 저장 중</p>
+          </div>
+        </div>
+        <button class="iconbtn" data-act="theme" aria-label="테마 바꾸기">
+          <span id="themeIcon">◐</span>
+        </button>
+      </header>
+
+      <main class="views">
+        <!-- 홈 -->
+        <section class="view" id="view-home">
+          <div class="monthnav">
+            <button class="monthbtn" data-act="month" data-dir="-1" aria-label="이전 달">‹</button>
+            <span id="monthLabel">2026년 12월</span>
+            <button class="monthbtn" data-act="month" data-dir="1" aria-label="다음 달">›</button>
+          </div>
+
+          <section class="card installhint" id="installHint" hidden>
+            <p><b>홈 화면에 추가</b>하면 앱처럼 열려요.</p>
+            <p class="hint">Safari 아래 공유 버튼 → “홈 화면에 추가”. 결제 알림은 설정 탭에서 연결합니다.</p>
+            <button class="link" data-act="hide-hint">닫기</button>
+          </section>
+
+          <section class="card empty-state" id="homeEmpty" hidden></section>
+
+          <div id="homeBody">
+            <section class="hero">
+              <p class="hero-k">남은 일상 예산</p>
+              <p class="hero-v"><span id="hRemain">0</span><small>원</small></p>
+              <div class="meter"><i id="hMeter" style="width: 0%"></i></div>
+              <div class="hero-row">
+                <span>사용 <b id="hSpent">0원</b></span>
+                <span>예산 <b id="hBudget">0원</b></span>
+              </div>
+              <p class="hero-sub" id="hPace"></p>
+            </section>
+
+            <div class="stats">
+              <div><span>오늘 사용</span><b id="sToday">0원</b></div>
+              <div><span>하루 권장</span><b id="sDaily">0원</b></div>
+              <div><span>남은 날</span><b id="sDays">0일</b></div>
+            </div>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>카드별 사용</h2>
+                <button class="link" data-act="goto" data-tab="tx">내역</button>
+              </div>
+              <div class="cardstats" id="cardStats"></div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>항목별 예산</h2>
+                <button class="link" data-act="budget">예산 수정</button>
+              </div>
+              <ul class="catlist" id="catList"></ul>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>고정·특별 지출</h2>
+                <span class="muted" id="fixedTotal"></span>
+              </div>
+              <ul class="fixedlist" id="fixedList"></ul>
+              <p class="hint">일상 예산과 따로 계산합니다. 항목을 누르면 금액을 바꿀 수 있어요.</p>
+            </section>
+
+            <p class="foot" id="homeFoot"></p>
+          </div>
+        </section>
+
+        <!-- 내역 -->
+        <section class="view" id="view-tx" hidden>
+          <div class="chiprow" id="cardChips"></div>
+          <div class="filterrow">
+            <select class="select" id="catFilter" aria-label="항목 필터"></select>
+            <select class="select" id="sortSelect" aria-label="정렬">
+              <option value="recent">최신순</option>
+              <option value="amount">금액순</option>
+            </select>
+          </div>
+          <input class="input" id="searchInput" type="search" placeholder="가맹점·메모 검색" autocomplete="off" />
+          <div class="listhead">
+            <span id="txCount">0건</span>
+            <span id="txSum">0원</span>
+            <button class="link" data-act="csv">CSV 내보내기</button>
+          </div>
+          <div class="txlist" id="txList"></div>
+        </section>
+
+        <!-- 입력 -->
+        <section class="view" id="view-add" hidden>
+          <section class="card">
+            <div class="card-head">
+              <h2>결제 문자 붙여넣기</h2>
+              <span class="muted">자동 분류</span>
+            </div>
+            <textarea
+              class="textarea"
+              id="pasteBox"
+              rows="4"
+              placeholder="[Web발신]현대카드 승인 12/02 11:30 12,500원 일시불 스타벅스"
+            ></textarea>
+            <div class="btnrow">
+              <button class="btn" data-act="sample">예시</button>
+              <button class="btn primary" data-act="parse">문자 분석</button>
+            </div>
+            <div class="parsecard" id="parseCard" hidden></div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2>직접 입력</h2></div>
+            <form class="form" id="manualForm">
+              <label>금액<input class="input" id="mAmount" inputmode="numeric" placeholder="0" /></label>
+              <label>가맹점<input class="input" id="mMerchant" placeholder="스타벅스" /></label>
+              <label>항목<select class="select" id="mCategory"></select></label>
+              <label>카드<select class="select" id="mCard"></select></label>
+              <label>일시<input class="input" id="mWhen" type="datetime-local" /></label>
+              <label>메모<input class="input" id="mMemo" placeholder="선택" /></label>
+              <button class="btn primary wide" type="submit">등록</button>
+            </form>
+          </section>
+        </section>
+
+        <!-- 설정 -->
+        <section class="view" id="view-settings" hidden>
+          <section class="card">
+            <div class="card-head">
+              <h2>동기화</h2>
+              <span class="badge" id="modeBadge">로컬 저장</span>
+            </div>
+            <p class="hint" id="modeHelp"></p>
+            <label>Supabase Project URL
+              <input class="input" id="sbUrl" placeholder="https://xxxx.supabase.co" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            </label>
+            <label>Anon Key
+              <input class="input" id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIs..." autocomplete="off" autocapitalize="off" spellcheck="false" />
+            </label>
+            <label>앱 토큰
+              <input class="input" id="sbToken" placeholder="비워두면 자동으로 만들어 등록합니다" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            </label>
+            <div class="btnrow">
+              <button class="btn primary" data-act="sb-connect">연결</button>
+              <button class="btn" data-act="sb-off">연결 해제</button>
+            </div>
+            <p class="status" id="sbStatus" hidden></p>
+            <button class="btn wide" data-act="upload">로컬 내역 → Supabase 업로드</button>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2>Supabase 준비 (한 번만)</h2></div>
+            <ol class="steps">
+              <li><a href="https://supabase.com/dashboard" target="_blank" rel="noopener">supabase.com</a>에서 새 프로젝트를 만듭니다.</li>
+              <li>SQL Editor에 <code>schema.sql</code> 전체를 붙여 실행합니다. 표·RLS·<code>ingest_card_alert</code> 함수가 한 번에 만들어집니다.</li>
+              <li>Project Settings → API에서 <b>Project URL</b>과 <b>anon public</b> 키를 복사해 위에 붙여 넣고 <b>연결</b>을 누릅니다. 앱 토큰은 앱이 만들어 자동 등록합니다.</li>
+              <li>연결 후 <b>로컬 내역 → Supabase 업로드</b>를 누르면 지금 쓰는 12월 예산과 내역 3건이 그대로 올라갑니다.</li>
+            </ol>
+            <div class="btnrow">
+              <button class="btn" data-act="copy-sql">스키마 SQL 복사</button>
+              <a class="btn" href="supabase/schema.sql" target="_blank" rel="noopener">schema.sql 열기</a>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2>아이폰 단축어 연결</h2></div>
+            <p class="hint" id="shortcutHint"></p>
+            <ol class="steps">
+              <li>단축어 앱 → <b>자동화</b> → <b>+</b>.
+                <br />· <b>iOS 27 이상</b>: <b>알림</b> 트리거 → 감시할 앱(토스뱅크·현대카드·우리WON카드) 선택. 필터에 <b>승인</b> 또는 <b>결제</b>를 넣으면 결제 알림만 걸립니다.
+                <br />· <b>iOS 17~26</b>: 앱 알림은 트리거로 쓸 수 없습니다. <b>메시지</b> 트리거에 카드사 문자 발신번호를 넣으세요.
+              </li>
+              <li>동작 추가 → <b>URL 내용 가져오기</b> → 아래 URL, 방법은 <b>POST</b>.</li>
+              <li>헤더에 아래 JSON 값을 그대로 넣습니다(단축어는 “헤더 추가”를 반복). 요청 본문은 <b>JSON</b>으로
+                <code>raw_text</code>에 알림 본문을 넣으세요. 알림 트리거면 변수 막대에서 <b>알림 → 본문</b>,
+                메시지 트리거면 <b>메시지 → 콘텐츠</b>를 고르면 됩니다. “단축어 입력”은 비어 있어 쓰면 안 됩니다.</li>
+              <li>자동화에서 <b>실행 전 확인</b>을 끄고 <b>잠금 상태 실행 허용</b>을 켭니다. 이제 결제 알림이 올 때마다 내역이 쌓입니다.</li>
+            </ol>
+            <p class="endpoint" id="sidStep"></p>
+            <pre class="copybox" id="endpointText">https://PROJECT.supabase.co/rest/v1/rpc/ingest_card_alert</pre>
+            <div class="btnrow">
+              <button class="btn" data-act="copy-endpoint">URL 복사</button>
+              <button class="btn" data-act="copy-headers">헤더 복사</button>
+              <button class="btn" data-act="copy-body">본문 복사</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2>파서 테스트</h2></div>
+            <textarea class="textarea" id="testBox" rows="3"></textarea>
+            <div class="btnrow">
+              <button class="btn" data-act="test-sample">샘플 넣기</button>
+              <button class="btn primary" data-act="test-parse">테스트</button>
+            </div>
+            <pre class="testout" id="testOut"></pre>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2>화면</h2></div>
+            <div class="segmented" id="themeSeg">
+              <button data-act="theme-set" data-theme="auto">시스템</button>
+              <button data-act="theme-set" data-theme="light">라이트</button>
+              <button data-act="theme-set" data-theme="dark">다크</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2>데이터</h2></div>
+            <button class="btn wide" data-act="reset">12월 초기 데이터로 되돌리기</button>
+            <p class="hint">초기 데이터는 12/1 결제 3건(커피빈 17,100 · 디트릭스 20,226 · 디트릭스 11,000)과 12월 확정 예산입니다.</p>
+          </section>
+
+          <p class="foot">우리카드 · 토스뱅크 · 현대카드 · 직접 입력 · CSV 내보내기</p>
+        </section>
+      </main>
+
+      <nav class="tabbar" aria-label="주요 메뉴">
+        <button data-act="tab" data-tab="home"><span class="ti">◉</span>홈</button>
+        <button data-act="tab" data-tab="tx"><span class="ti">☰</span>내역</button>
+        <button data-act="tab" data-tab="add"><span class="ti">＋</span>입력</button>
+        <button data-act="tab" data-tab="settings"><span class="ti">⚙</span>설정</button>
+      </nav>
+    </div>
+
+    <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+    <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true">
+      <div class="sheet-handle"></div>
+      <div id="sheetBody"></div>
+    </div>
+    <div class="toast" id="toast" hidden></div>
+
+    <script type="module" src="js/app.js?v=8"></script>
+  </body>
+</html>
