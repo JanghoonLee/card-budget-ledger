@@ -420,11 +420,13 @@ function renderCalendar() {
   const isCurrent = month === tKey.slice(0, 7);
   const isFuture = start > new Date(now.getFullYear(), now.getMonth(), 1);
   const sums = daySums(month);
+  const monthTxs = txsOfMonth(month);
+  const hasData = monthTxs.length > 0 || Boolean(store.getBudget(month));
 
   $('#calMonthLabel').textContent = monthLabelOf(month);
   $('#calSumK').textContent = isCurrent ? '이번 달 지출' : `${m}월 지출`;
 
-  const total = txsOfMonth(month).reduce((s, t) => s + (t.status === 'cancel' ? -t.amount : t.amount), 0);
+  const total = monthTxs.reduce((s, t) => s + (t.status === 'cancel' ? -t.amount : t.amount), 0);
   $('#calTotal').textContent = won(total);
 
   // 무지출 일수 — 오늘을 포함해 이미 지난 날짜만 센다(미래 날짜는 비워 둔다)
@@ -437,6 +439,9 @@ function renderCalendar() {
   const zeroBadge = $('#calZero');
   if (isFuture) {
     zeroBadge.textContent = '아직 시작 전';
+    zeroBadge.className = 'calzero muted-badge';
+  } else if (!hasData) {
+    zeroBadge.textContent = '🌵 기록 없음';
     zeroBadge.className = 'calzero muted-badge';
   } else {
     zeroBadge.textContent = `${isCurrent ? '이번 달' : `${m}월`} 무지출 🌵 ${zeroDays}일`;
@@ -459,15 +464,20 @@ function renderCalendar() {
     if (ui.calSel === key) cls.push('sel');
 
     let inner;
-    if (future) inner = '';
+    if (future || !hasData) inner = '';
     else if (!(amount > 0)) inner = '<span class="calcactus" aria-label="무지출">🌵</span>';
     else inner = `<span class="calamt">${shortWon(amount)}</span>`;
 
-    const label = `${m}월 ${d}일 ${CAL_DOW[dow]}요일${future ? '' : `, ${amount > 0 ? won(amount) : '지출 없음'}`}`;
+    const label = `${m}월 ${d}일 ${CAL_DOW[dow]}요일${future || !hasData ? '' : `, ${amount > 0 ? won(amount) : '지출 없음'}`}`;
     html += `<button class="${cls.join(' ')}" data-act="cal-day" data-key="${key}" aria-label="${esc(label)}" aria-pressed="${ui.calSel === key}">
       <span class="caldate">${d}</span>${inner}</button>`;
   }
   $('#calGrid').innerHTML = html;
+
+  $('#calHint').innerHTML =
+    !hasData && !isFuture
+      ? `${monthLabelOf(month)}에는 기록된 내역이 없어요.`
+      : '날짜를 누르면 그날 내역이 보여요. <span aria-hidden="true">🌵</span>는 지출 0원인 날.';
 
   renderCalDay(month);
   renderDonut(month);
@@ -554,10 +564,11 @@ function renderDonut(month) {
   if (!sel) ui.donutCat = null;
 
   if (!segs.length || total <= 0) {
+    const known = txsOfMonth(month).length > 0 || Boolean(store.getBudget(month));
     svg.innerHTML = `
       <circle class="dtrack" cx="100" cy="100" r="72"></circle>
       <circle cx="100" cy="100" r="72" fill="none" stroke="var(--line)" stroke-width="26" stroke-dasharray="1 6" stroke-linecap="round"></circle>`;
-    center.innerHTML = `<span class="dc-k">${monthLabelOf(month)}</span><span class="dc-v" style="font-size:15px">🌵 지출 없음</span>`;
+    center.innerHTML = `<span class="dc-k">${monthLabelOf(month)}</span><span class="dc-v" style="font-size:15px">${known ? '🌵 지출 없음' : '기록 없음'}</span>`;
     legend.innerHTML = '';
     foot.textContent = '';
     return;
