@@ -11,9 +11,10 @@ import {
   DEFAULT_BUDGET,
   parseCardText,
   classifyMerchant,
+  matchMerchantRule,
   SAMPLES,
-} from './parser.js?v=11';
-import * as store from './store.js?v=11';
+} from './parser.js?v=12';
+import * as store from './store.js?v=12';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -726,6 +727,9 @@ function renderParseCard() {
     return;
   }
   box.hidden = false;
+  const rules = store.getMerchantRules();
+  const learned = matchMerchantRule(r.merchant, rules);
+  const source = learned && learned === r.category ? ' · 학습된 규칙' : classifyMerchant(r.merchant, rules) === r.category ? ' · 자동 분류' : '';
   const warn = r.warnings.length ? `<p class="warnline">${r.warnings.map((w) => `· ${esc(w)}`).join('<br>')}</p>` : '';
   box.innerHTML = `
     <div class="parse-grid">
@@ -738,7 +742,7 @@ function renderParseCard() {
         ${['woori', 'toss', 'hyundai', 'other'].map((id) => `<option value="${id}" ${id === r.card ? 'selected' : ''}>${esc(CARDS[id].name)}</option>`).join('')}
       </select></label>
     </div>
-    <p class="parsemeta">${fmtWhen(r.occurredAt)} · ${r.status === 'cancel' ? '취소' : '승인'} · 분류 신뢰도 ${Math.round(r.confidence * 100)}%${r.merchant && classifyMerchant(r.merchant) === r.category ? ' · 자동 분류' : ''}</p>
+    <p class="parsemeta">${fmtWhen(r.occurredAt)} · ${r.status === 'cancel' ? '취소' : '승인'} · 분류 신뢰도 ${Math.round(r.confidence * 100)}%${source}</p>
     ${warn}
     <div class="btnrow">
       <button class="btn" data-act="parse-cancel">취소</button>
@@ -757,6 +761,7 @@ async function saveParsed() {
   const category = $('#pCategory').value;
   const card = $('#pCard').value;
   const merchant = $('#pMerchant').value.trim();
+  const corrected = Boolean(merchant) && category !== r.category;
   try {
     await store.addTx({
       occurred_at: r.occurredAt,
@@ -769,10 +774,18 @@ async function saveParsed() {
       source: 'shortcut',
       raw_text: r.rawText,
     });
+    let learned = null;
+    if (corrected) learned = await store.saveMerchantRule(merchant, category);
     ui.parsed = null;
     renderParseCard();
     $('#pasteBox').value = '';
-    toast(`${won(amount)} · ${CATEGORY_MAP[category]?.name || '기타'}에 넣었어요`);
+    toast(
+      corrected
+        ? learned && !learned.saved
+          ? `${won(amount)} · ${CATEGORY_MAP[category]?.name || '기타'}에 넣었어요 (다음부터 자동 분류 · 이 기기에만 기억)`
+          : `${won(amount)} · ${CATEGORY_MAP[category]?.name || '기타'}에 넣었어요 (다음부터 '${merchant}' → 자동 분류)`
+        : `${won(amount)} · ${CATEGORY_MAP[category]?.name || '기타'}에 넣었어요`
+    );
     goTab('home');
   } catch (e) {
     toast(`저장 실패: ${e.message}`);
@@ -902,23 +915,39 @@ function openTxSheet(id) {
 async function saveTxSheet() {
   const id = ui.editing;
   if (!id) return;
+  const before = store.state.txs.find((x) => x.id === id);
+  const prevCategory = before ? before.category : '';
   const amount = Number(String($('#eAmount').value).replace(/[^\d]/g, ''));
   if (!amount) {
     toast('금액을 확인해 주세요');
     return;
   }
+  const merchant = $('#eMerchant').value.trim();
+  const category = $('#eCategory').value;
   try {
     await store.updateTx(id, {
       amount,
-      merchant: $('#eMerchant').value.trim(),
-      category: $('#eCategory').value,
+      merchant,
+      category,
       card: $('#eCard').value,
       occurred_at: fromLocalInput($('#eWhen').value),
       memo: $('#eMemo').value.trim(),
       status: $('#eCancel').checked ? 'cancel' : 'approval',
     });
+    // 항목을 바꿨으면 그 가맹점은 다음부터 이 항목으로 자동 분류한다
+    const corrected = Boolean(merchant) && category !== prevCategory;
+    let learned = null;
+    if (corrected) learned = await store.saveMerchantRule(merchant, category);
     closeSheet();
-    toast('수정했어요');
+    if (corrected) {
+      toast(
+        learned && !learned.saved
+          ? `수정했어요 (이 기기에만 기억 — 클라우드 규칙 저장 실패)`
+          : `수정했어요 (다음부터 '${merchant}' → 항목 자동 분류)`
+      );
+    } else {
+      toast('수정했어요');
+    }
   } catch (e) {
     toast(`저장 실패: ${e.message}`);
   }
@@ -1148,7 +1177,7 @@ const actions = {
       toast('결제 문자를 붙여넣어 주세요');
       return;
     }
-    const r = parseCardText(text);
+    const r = parseCardText(text, new Date(), store.getMerchantRules());
     ui.parsed = r;
     renderParseCard();
     if (!r.amount) toast('금액을 찾지 못했어요 — 직접 입력해 주세요');
@@ -1198,7 +1227,8 @@ const actions = {
       toast('문자를 붙여넣어 주세요');
       return;
     }
-    const r = parseCardText(text);
+    const rules = store.getMerchantRules();
+    const r = parseCardText(text, new Date(), rules);
     $('#testOut').textContent = JSON.stringify(
       {
         ok: r.ok,
@@ -1206,6 +1236,7 @@ const actions = {
         card: CARDS[r.card].name,
         merchant: r.merchant,
         category: CATEGORY_MAP[r.category]?.name || r.category,
+        learned_rule: matchMerchantRule(r.merchant, rules) || null,
         occurred_at: r.occurredAt,
         status: r.status,
         confidence: r.confidence,
@@ -1344,11 +1375,11 @@ async function boot() {
   renderAll();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=11').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=12').catch(() => {});
   }
 
   // 디버그·검증용 훅 (앱 동작에는 영향 없음)
-  window.CBL = { parseCardText, classifyMerchant, store, ui, renderAll, renderCalendar, renderDonut, shortWon, daySums, goTab };
+  window.CBL = { parseCardText, classifyMerchant, matchMerchantRule, store, ui, renderAll, renderCalendar, renderDonut, shortWon, daySums, goTab };
 }
 
 boot();

@@ -122,9 +122,54 @@ function hit(hay, kw) {
   return hay.includes(kw);
 }
 
-export function classifyMerchant(merchant) {
+/** 규칙 비교용 열쇠 — 공백·특수문자를 지운 소문자 */
+export function ruleKey(s) {
+  return String(s || '').toLowerCase().replace(/[^0-9a-z가-힣]/g, '');
+}
+
+function ruleTime(r) {
+  const t = Date.parse(r && r.updated_at ? r.updated_at : '');
+  return Number.isFinite(t) ? t : 0;
+}
+
+/**
+ * 사용자가 가르친 규칙(merchant_rules)에서 가맹점에 맞는 항목을 찾는다.
+ * 정확히 일치 → 공백·특수문자를 지운 뒤 포함(긴 규칙 우선) 순서, 없으면 null.
+ * @param {string} merchant
+ * @param {Array<{merchant:string, category:string, updated_at?:string}>} rules
+ * @returns {string|null}
+ */
+export function matchMerchantRule(merchant, rules) {
+  const list = (Array.isArray(rules) ? rules : []).filter((r) => r && r.merchant && r.category);
+  const m = String(merchant || '').trim().toLowerCase();
+  if (!list.length || !m) return null;
+
+  const exact = list
+    .filter((r) => String(r.merchant).trim().toLowerCase() === m)
+    .sort((a, b) => ruleTime(b) - ruleTime(a));
+  if (exact.length) return exact[0].category;
+
+  const key = ruleKey(m);
+  let best = null;
+  for (const r of list) {
+    const rk = ruleKey(r.merchant);
+    if (rk.length < 2 || !key.includes(rk)) continue;
+    if (!best || rk.length > best.len || (rk.length === best.len && ruleTime(r) > ruleTime(best.rule))) {
+      best = { rule: r, len: rk.length };
+    }
+  }
+  return best ? best.rule.category : null;
+}
+
+export function classifyMerchant(merchant, rules = []) {
   const hay = String(merchant || '').toLowerCase().replace(/\s+/g, ' ');
   if (!hay.trim()) return 'etc';
+
+  // 1순위: 사용자가 가르친 규칙
+  const learned = matchMerchantRule(merchant, rules);
+  if (learned) return learned;
+
+  // 2순위: 기본 키워드 사전
   for (const [cat, keywords] of RULES) {
     for (const kw of keywords) {
       if (hit(hay, kw)) return cat;
@@ -248,13 +293,13 @@ function merchantCandidates(raw) {
   return [...new Set(out)];
 }
 
-export function extractMerchant(raw) {
+export function extractMerchant(raw, rules = []) {
   const cands = merchantCandidates(raw);
   if (!cands.length) return '';
   let best = '';
   let bestScore = -1;
   for (const c of cands) {
-    const cat = classifyMerchant(c);
+    const cat = classifyMerchant(c, rules);
     const score = (cat !== 'etc' ? 100 : 0) + Math.min(c.length, 30) + (/[가-힣]/.test(c) ? 5 : 0);
     if (score > bestScore) {
       bestScore = score;
@@ -319,10 +364,11 @@ function parseWhen(raw, now) {
  * 결제 문자/알림 한 건을 파싱한다.
  * @param {string} raw
  * @param {Date} [now]
+ * @param {Array<{merchant:string, category:string, updated_at?:string}>} [rules] 학습된 가맹점 규칙
  * @returns {{ok:boolean, amount:number|null, card:string, merchant:string, category:string,
  *            occurredAt:string, status:string, confidence:number, warnings:string[], rawText:string}}
  */
-export function parseCardText(raw, now = new Date()) {
+export function parseCardText(raw, now = new Date(), rules = []) {
   const text = String(raw || '').trim();
   const warnings = [];
   if (!text) {
@@ -335,8 +381,8 @@ export function parseCardText(raw, now = new Date()) {
 
   const amount = extractAmount(text);
   const card = detectCard(text);
-  const merchant = extractMerchant(text);
-  const category = classifyMerchant(merchant);
+  const merchant = extractMerchant(text, rules);
+  const category = classifyMerchant(merchant, rules);
   const status = detectStatus(text);
   const { date, exactDate } = parseWhen(text, now);
 

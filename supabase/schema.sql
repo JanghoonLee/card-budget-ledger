@@ -6,10 +6,11 @@
 --  무엇이 만들어지나
 --   1) transactions  : 카드 결제 내역
 --   2) budgets       : 달마다 항목별 예산 (month = 'YYYY-MM')
---   3) app_secrets   : 앱 토큰 (RLS로 잠가 REST에서는 읽을 수 없음)
---   4) ingest_card_alert(raw_text) : 아이폰 단축어가 문자 원문만 POST하면
+--   3) merchant_rules: 가맹점별 학습된 항목 (내역에서 항목을 고치면 자동 기록)
+--   4) app_secrets   : 앱 토큰 (RLS로 잠가 REST에서는 읽을 수 없음)
+--   5) ingest_card_alert(raw_text) : 아이폰 단축어가 문자 원문만 POST하면
 --      서버에서 금액·카드·가맹점·항목을 파싱해 transactions에 넣는 RPC
---   5) claim_app_token(token)       : 앱이 처음 연결할 때 토큰을 등록하는 RPC
+--   6) claim_app_token(token)       : 앱이 처음 연결할 때 토큰을 등록하는 RPC
 --
 --  보안
 --   - 모든 표에 RLS를 켜고, 요청 헤더 x-app-token이 app_secrets의 값과
@@ -52,6 +53,13 @@ create table if not exists public.app_secrets (
   id         integer primary key default 1 check (id = 1),
   token      text not null,
   created_at timestamptz not null default now()
+);
+
+-- 가맹점별 학습 규칙 — 내역에서 항목을 한 번 고치면 그 가맹점은 다음부터 그 항목으로
+create table if not exists public.merchant_rules (
+  merchant   text primary key,
+  category   text not null,
+  updated_at timestamptz not null default now()
 );
 
 -- ------------------------------------------------------------
@@ -206,30 +214,59 @@ begin
 end;
 $$;
 
-create or replace function public.classify_merchant(p text)
+create or replace function public.classify_merchant(mrc text)
 returns text
 language plpgsql
-immutable
+stable
+security definer
+set search_path = public, pg_temp
 as $$
 declare
-  m text := lower(coalesce(p, ''));
+  m   text := lower(btrim(coalesce(mrc, '')));
+  key text;
+  hit text;
 begin
-  if btrim(m) = '' then
+  if m = '' then
     return 'etc';
   end if;
 
+  -- 1순위: 사용자가 가르친 규칙
+  --   정확히 일치 → 공백·특수문자를 지운 뒤 포함(긴 규칙 우선) → 최근 것 우선
+  key := regexp_replace(m, '[^0-9a-z가-힣]', '', 'g');
+
+  select r.category into hit
+    from public.merchant_rules r
+   where lower(btrim(r.merchant)) = m
+   order by r.updated_at desc
+   limit 1;
+  if hit is not null then
+    return hit;
+  end if;
+
+  select r.category into hit
+    from public.merchant_rules r
+   where length(regexp_replace(lower(r.merchant), '[^0-9a-z가-힣]', '', 'g')) >= 2
+     and position(regexp_replace(lower(r.merchant), '[^0-9a-z가-힣]', '', 'g') in key) > 0
+   order by length(regexp_replace(lower(r.merchant), '[^0-9a-z가-힣]', '', 'g')) desc,
+            r.updated_at desc
+   limit 1;
+  if hit is not null then
+    return hit;
+  end if;
+
+  -- 2순위: 기본 키워드 사전
   if m ~ '쿠팡이츠|배달의민족|배민|요기요|땡겨요' then return 'food'; end if;
   if m ~ 'abc마트|무신사|유니클로' then return 'fashion'; end if;
   if m ~ '이마트24|gs25|씨유|세븐일레븐|cu' then return 'mart'; end if;
   if m ~ '메가커피|메가mgc' then return 'cafe'; end if;
-  if m ~ '디트릭스' then return 'leisure'; end if;
+  if m ~ '디트릭스|씨네큐브' then return 'leisure'; end if;
   if m ~ '자동차세|재산세|지방세|국세|홈택스|위택스|정부24|과태료|범칙금|등록면허세|건강보험|국민연금' then return 'tax'; end if;
   if m ~ '맥도날드|롯데리아|버거킹|맘스터치|서브웨이|김밥|분식|국밥|치킨|피자|돈까스|초밥|스시|냉면|칼국수|떡볶이|삼겹|곱창|고기|식당|한식|중식|일식|양식|뷔페|정식|백반|샐러드|도시락|주점|호프|포차|술집|와인|이자카야|교촌|bhc|bbq|굽네|도미노|파파존스|반점|식사|푸드' then return 'food'; end if;
-  if m ~ '스타벅스|커피빈|투썸|이디야|빽다방|컴포즈|커피|카페|베이커리|파리바게뜨|뚜레쥬르|던킨|크리스피|배스킨|베스킨|설빙|디저트|도넛|폴바셋|할리스|탐앤탐스|더벤티|매머드|공차|요거트|빙수|제과' then return 'cafe'; end if;
+  if m ~ '스타벅스|커피빈|투썸|이디야|빽다방|컴포즈|메가mgc|커피|카페|베이커리|파리바게뜨|뚜레쥬르|던킨|크리스피|배스킨|베스킨|설빙|디저트|도넛|폴바셋|할리스|탐앤탐스|더벤티|매머드|공차|요거트|빙수|제과' then return 'cafe'; end if;
   if m ~ '미니스톱|편의점|마트|이마트|홈플러스|롯데마트|코스트코|노브랜드|하나로마트|킴스클럽|컬리|오아시스' then return 'mart'; end if;
   if m ~ '카카오t|카카오모빌리티|티머니|지하철|버스|택시|코레일|ktx|srt|주차|파킹|하이패스|모빌리티|킥보드|쏘카|그린카|공항철도|터미널|고속버스|이지스' then return 'transport'; end if;
   if m ~ '주유|칼텍스|sk에너지|에쓰오일|s-oil|오일뱅크|알뜰|세차|정비|카센터|타이어|블루핸즈|오토큐|lpg|충전소' then return 'car'; end if;
-  if m ~ 'cgv|메가박스|롯데시네마|영화|공연|전시|미술관|박물관|노래방|pc방|볼링|수영|클라이밍|테니스|골프|롯데월드|에버랜드|서울랜드|아쿠아리움|티켓|예매|인터파크|멜론|스포츠' then return 'leisure'; end if;
+  if m ~ 'cgv|메가박스|롯데시네마|씨네큐브|영화|공연|전시|미술관|박물관|노래방|pc방|볼링|수영|클라이밍|테니스|골프|롯데월드|에버랜드|서울랜드|아쿠아리움|티켓|예매|인터파크|멜론|스포츠' then return 'leisure'; end if;
   if m ~ '자라|zara|h&m|스파오|탑텐|나이키|아디다스|뉴발란스|아식스|젤카야노|크록스|컨버스|패션|의류|신발|가방|화장품|뷰티|세포라|이니스프리|에뛰드|아리따움|미용실|헤어|네일' then return 'fashion'; end if;
   if m ~ '다이소|올리브영|무인양품|muji|이케아|ikea|리빙|생활|욕실|살림|락앤락|한샘|클린업' then return 'living'; end if;
   if m ~ '쿠팡|네이버페이|네이버쇼핑|스마트스토어|11번가|지마켓|g마켓|옥션|위메프|티몬|알리|aliexpress|아마존|오늘의집|지그재그|에이블리|브랜디' then return 'online'; end if;
@@ -240,6 +277,44 @@ begin
   return 'etc';
 end;
 $$;
+
+-- 분류기는 서버(ingest·트리거) 안에서만 쓴다. anon 키로는 못 부른다.
+revoke all on function public.classify_merchant(text) from public;
+
+-- ------------------------------------------------------------
+-- 3-1) 가맹점 학습 규칙
+--    내역의 항목(category)을 고치면 그 가맹점의 규칙을 자동으로 upsert한다.
+--    (아이폰 단축어로 들어온 건도 앱에서 고치면 학습된다)
+-- ------------------------------------------------------------
+
+create or replace function public.learn_merchant_rule()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  m text := btrim(coalesce(new.merchant, ''));
+begin
+  if m <> '' then
+    insert into public.merchant_rules (merchant, category, updated_at)
+    values (m, new.category, now())
+    on conflict (merchant) do update
+      set category   = excluded.category,
+          updated_at = now();
+  end if;
+  return new;
+end;
+$$;
+
+grant execute on function public.learn_merchant_rule() to anon, authenticated;
+
+drop trigger if exists transactions_learn_merchant on public.transactions;
+create trigger transactions_learn_merchant
+  after update of category on public.transactions
+  for each row
+  when (new.category is distinct from old.category)
+  execute function public.learn_merchant_rule();
 
 create or replace function public.parse_occurred_at(p text)
 returns timestamptz
@@ -354,14 +429,16 @@ $$;
 --    앱 토큰이 등록된 뒤 x-app-token 헤더가 일치해야 통과.
 -- ------------------------------------------------------------
 
-alter table public.transactions enable row level security;
-alter table public.budgets      enable row level security;
-alter table public.app_secrets  enable row level security;
+alter table public.transactions   enable row level security;
+alter table public.budgets        enable row level security;
+alter table public.merchant_rules enable row level security;
+alter table public.app_secrets    enable row level security;
 
 grant usage on schema public to anon, authenticated;
 
-grant select, insert, update, delete on public.transactions to anon, authenticated;
-grant select, insert, update, delete on public.budgets      to anon, authenticated;
+grant select, insert, update, delete on public.transactions   to anon, authenticated;
+grant select, insert, update, delete on public.budgets        to anon, authenticated;
+grant select, insert, update, delete on public.merchant_rules to anon, authenticated;
 revoke all on public.app_secrets from anon, authenticated;
 
 drop policy if exists transactions_app on public.transactions;
@@ -372,6 +449,12 @@ create policy transactions_app on public.transactions
 
 drop policy if exists budgets_app on public.budgets;
 create policy budgets_app on public.budgets
+  for all to anon, authenticated
+  using (public.app_token_ok())
+  with check (public.app_token_ok());
+
+drop policy if exists merchant_rules_app on public.merchant_rules;
+create policy merchant_rules_app on public.merchant_rules
   for all to anon, authenticated
   using (public.app_token_ok())
   with check (public.app_token_ok());

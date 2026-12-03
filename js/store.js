@@ -7,12 +7,13 @@
  *   - 처음 연결할 때 앱이 토큰을 만들어 claim_app_token RPC로 등록한다.
  */
 
-import { DEFAULT_BUDGET, CATEGORIES, FIXED_ITEMS, CARDS, catName } from './parser.js?v=11';
+import { DEFAULT_BUDGET, CATEGORIES, FIXED_ITEMS, CARDS, catName } from './parser.js?v=12';
 
 const LS = {
   settings: 'cbl.settings.v1',
   tx: 'cbl.tx.v1',
   budgets: 'cbl.budgets.v1',
+  rules: 'cbl.merchantRules.v1',
 };
 
 const listeners = new Set();
@@ -31,6 +32,7 @@ export const state = {
   },
   txs: [],
   budgets: {}, // { 'YYYY-MM': { categoryId: amount } }
+  merchantRules: [], // [{ merchant, category, updated_at }] — 가맹점별 학습된 항목
   mode: 'local',
   lastSync: null,
   syncError: '',
@@ -145,14 +147,17 @@ function loadLocal() {
   state.settings = { ...state.settings, ...readJSON(LS.settings, {}) };
   const tx = readJSON(LS.tx, null);
   const budgets = readJSON(LS.budgets, null);
+  const rules = readJSON(LS.rules, null);
   state.txs = Array.isArray(tx) ? tx : SEED_TX.map((t) => ({ ...t }));
   state.budgets = budgets && typeof budgets === 'object' ? budgets : seedBudgets();
+  state.merchantRules = Array.isArray(rules) ? rules.filter((r) => r && r.merchant && r.category) : [];
   if (!Array.isArray(tx)) persistLocal();
 }
 
 function persistLocal() {
   writeJSON(LS.tx, state.txs);
   writeJSON(LS.budgets, state.budgets);
+  writeJSON(LS.rules, state.merchantRules);
 }
 
 export function saveSettings(patch) {
@@ -372,12 +377,19 @@ export async function refresh() {
   state.busy = true;
   emit();
   try {
-    const [txs, budgets] = await Promise.all([
+    const [txs, budgets, rules] = await Promise.all([
       sb('transactions?select=*&order=occurred_at.desc&limit=2000'),
       sb('budgets?select=*'),
+      // 예전 스키마(merchant_rules 없음)에서도 나머지 동기화는 계속되게 한다
+      sb('merchant_rules?select=*').catch(() => null),
     ]);
     state.txs = (txs || []).filter((r) => r.source !== 'probe').map(normalizeRow);
     state.budgets = rowsToBudgets(budgets || []);
+    if (Array.isArray(rules)) {
+      state.merchantRules = rules
+        .filter((r) => r && r.merchant && r.category)
+        .map((r) => ({ merchant: r.merchant, category: r.category, updated_at: r.updated_at || null }));
+    }
     state.lastSync = new Date().toISOString();
     state.syncError = '';
     // 클라우드가 비어 있으면 로컬 데이터를 지우지 않는다(연결 직후 업로드 대비)
@@ -446,6 +458,47 @@ export async function deleteTx(id) {
   state.txs = state.txs.filter((t) => t.id !== id);
   if (state.mode !== 'cloud') persistLocal();
   emit();
+}
+
+/* ------------------------------------------------------------------ */
+/* 가맹점 학습 규칙                                                    */
+/* ------------------------------------------------------------------ */
+
+export function getMerchantRules() {
+  return state.merchantRules;
+}
+
+/**
+ * 가맹점 → 항목 규칙을 기억한다. 이 기기에 먼저 쓰고, 클라우드면 merchant_rules에도 upsert.
+ * @returns {Promise<{merchant:string, category:string, saved:boolean, error?:string}>}
+ */
+export async function saveMerchantRule(merchant, category) {
+  const m = String(merchant || '').trim();
+  const c = String(category || '').trim();
+  if (!m || !c) return { merchant: m, category: c, saved: false };
+
+  const rule = { merchant: m, category: c, updated_at: new Date().toISOString() };
+  state.merchantRules = [
+    rule,
+    ...state.merchantRules.filter((r) => String((r && r.merchant) || '').trim().toLowerCase() !== m.toLowerCase()),
+  ];
+  writeJSON(LS.rules, state.merchantRules);
+  emit();
+
+  if (state.mode !== 'cloud') return { ...rule, saved: true };
+
+  try {
+    await sb('merchant_rules?on_conflict=merchant', {
+      method: 'POST',
+      body: [{ merchant: m, category: c, updated_at: rule.updated_at }],
+      prefer: 'resolution=merge-duplicates,return=minimal',
+    });
+    return { ...rule, saved: true };
+  } catch (e) {
+    // 학습 규칙 저장이 실패해도 수정 자체는 살린다. 이 기기에는 이미 기억해 두었다.
+    console.warn('학습 규칙 저장 실패', e);
+    return { ...rule, saved: false, error: friendlyError(e) };
+  }
 }
 
 export function getBudget(month) {
