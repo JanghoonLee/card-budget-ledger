@@ -1136,6 +1136,14 @@ code {
 .tabbar button .ti {
   font-size: 16px;
   line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+}
+
+.tabbar button .ti svg {
+  display: block;
 }
 
 .tabbar button.active {
@@ -1407,10 +1415,10 @@ html[data-theme="dark"] .toast {
 }
 
 .calamt {
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
   color: var(--text);
-  letter-spacing: -0.3px;
+  letter-spacing: -0.35px;
   font-variant-numeric: tabular-nums;
   max-width: 100%;
   overflow: hidden;
