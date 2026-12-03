@@ -1109,7 +1109,7 @@ code {
   width: 100%;
   max-width: 480px;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 2px;
   padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
   background: var(--card);
@@ -1125,15 +1125,16 @@ code {
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  padding: 6px 4px;
-  font-size: 11px;
+  padding: 6px 2px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--sub);
   border-radius: 12px;
+  letter-spacing: -0.2px;
 }
 
 .tabbar button .ti {
-  font-size: 17px;
+  font-size: 16px;
   line-height: 1;
 }
 
@@ -1287,4 +1288,353 @@ html[data-theme="dark"] .toast {
 
 .installhint .link {
   flex: none;
+}
+
+/* ---------------- 캘린더 ---------------- */
+
+.calcard {
+  padding: 16px 13px 13px;
+}
+
+.cal-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 4px;
+  margin-bottom: 14px;
+}
+
+.calsum {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.calsum-k {
+  font-size: 11.5px;
+  color: var(--sub);
+  font-weight: 600;
+}
+
+.calsum b {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.7px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.calzero {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--green);
+  background: rgba(15, 179, 107, 0.11);
+  padding: 5px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.calzero.muted-badge {
+  color: var(--sub);
+  background: var(--bg);
+}
+
+.calweek,
+.calgrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+
+.calweek span {
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--sub);
+  padding-bottom: 6px;
+}
+
+.calweek .sun {
+  color: #e0576a;
+}
+
+.calweek .sat {
+  color: var(--blue);
+}
+
+.calcell {
+  min-height: 47px;
+  border-radius: 11px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 1px 3px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  line-height: 1;
+}
+
+.calcell.blank {
+  visibility: hidden;
+}
+
+.caldate {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.calcell.sun .caldate {
+  color: #e0576a;
+}
+
+.calcell.sat .caldate {
+  color: var(--blue);
+}
+
+.calcell.future .caldate {
+  color: var(--sub);
+  opacity: 0.5;
+}
+
+.calamt {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.calcell.spent {
+  background: var(--bg);
+}
+
+.calcactus {
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0.9;
+}
+
+.calcell.today {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+
+.calcell.sel,
+.calcell.sel.spent {
+  background: var(--text);
+  box-shadow: none;
+}
+
+.calcell.sel .caldate,
+.calcell.sel .calamt,
+.calcell.sel.sun .caldate,
+.calcell.sel.sat .caldate {
+  color: var(--bg);
+}
+
+.calhint {
+  font-size: 11.5px;
+  color: var(--sub);
+  padding: 12px 4px 0;
+  line-height: 1.5;
+}
+
+.calempty {
+  padding: 22px 10px 10px;
+}
+
+.calempty p:first-child {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+#calDayCard .txlist {
+  margin-top: 2px;
+}
+
+#calDayCard .tx {
+  box-shadow: none;
+  background: var(--bg);
+}
+
+/* ---------------- 도넛 차트 ---------------- */
+
+.donut-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 214px;
+  margin: 8px auto 6px;
+  aspect-ratio: 1 / 1;
+}
+
+.donut {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.dtrack {
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 26;
+}
+
+html[data-theme="dark"] .dtrack {
+  stroke: #24242c;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] .dtrack {
+    stroke: #24242c;
+  }
+}
+
+.dseg {
+  fill: none;
+  stroke-width: 26;
+  stroke-linecap: butt;
+  cursor: pointer;
+  transition: opacity 0.16s ease, stroke-width 0.16s ease;
+}
+
+.dseg.dim {
+  opacity: 0.2;
+}
+
+.dseg.on {
+  stroke-width: 31;
+}
+
+.donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 44px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.dc-k {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sub);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-v {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.6px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.dc-v i {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sub);
+  margin-left: 1px;
+}
+
+.dc-sub {
+  font-size: 10.5px;
+  color: var(--sub);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 10px;
+}
+
+.dlrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 8px;
+  border-radius: 12px;
+}
+
+.dlrow:active {
+  background: var(--bg);
+}
+
+.dlrow.on {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.dlrow .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.dl-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-amt {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dl-pct {
+  width: 38px;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.dlrow.on .dl-pct {
+  color: var(--text);
+  font-weight: 700;
+}
+
+#donutFoot {
+  margin-top: 10px;
+}
+
+#donutFoot:empty {
+  display: none;
 }

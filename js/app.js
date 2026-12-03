@@ -12,8 +12,8 @@ import {
   parseCardText,
   classifyMerchant,
   SAMPLES,
-} from './parser.js?v=8';
-import * as store from './store.js?v=8';
+} from './parser.js?v=9';
+import * as store from './store.js?v=9';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -25,6 +25,9 @@ const pct = (n) => `${Math.round(Number(n) || 0)}%`;
 
 const ui = {
   month: store.monthKey(),
+  calMonth: store.monthKey(),
+  calSel: null,
+  donutCat: null,
   tab: 'home',
   card: 'all',
   cat: 'all',
@@ -54,6 +57,25 @@ function monthBounds(month) {
 
 function dateKey(d) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/** 'YYYY-MM' 에 delta 달을 더한다. */
+function monthAdd(month, delta) {
+  const [y, m] = month.split('-').map(Number);
+  return store.monthKey(new Date(y, m - 1 + delta, 1));
+}
+
+/** 달력 셀에 들어가는 짧은 금액: 1.7만 · 3.2만 · 850 */
+function shortWon(n) {
+  const v = Math.abs(Math.round(Number(n) || 0));
+  const trim = (x) => {
+    const s = (Math.round(x * 10) / 10).toFixed(1);
+    return s.endsWith('.0') ? s.slice(0, -2) : s;
+  };
+  if (v >= 100000000) return `${trim(v / 100000000)}억`;
+  if (v >= 10000) return `${trim(v / 10000)}만`;
+  if (v >= 1000) return `${trim(v / 1000)}천`;
+  return `${v}`;
 }
 
 function fmtWhen(iso) {
@@ -118,6 +140,18 @@ function txsOfMonth(month) {
     const d = new Date(t.occurred_at);
     return d >= start && d < end;
   });
+}
+
+/** 날짜별 순지출 합계 { 'YYYY-MM-DD': amount } (취소·환불은 빼진다) */
+function daySums(month) {
+  const out = new Map();
+  for (const t of txsOfMonth(month)) {
+    const key = dateKey(new Date(t.occurred_at));
+    const sign = t.status === 'cancel' ? -1 : 1;
+    out.set(key, (out.get(key) || 0) + sign * (Number(t.amount) || 0));
+  }
+  for (const [k, v] of out) if (Math.abs(v) < 1) out.set(k, 0);
+  return out;
 }
 
 function summarize(month) {
@@ -193,7 +227,8 @@ function applyTheme() {
 
 function renderHeader() {
   const s = store.state;
-  $('#appTitle').textContent = `${Number(ui.month.split('-')[1])}월 가계부`;
+  const shownMonth = ui.tab === 'calendar' ? ui.calMonth || ui.month : ui.month;
+  $('#appTitle').textContent = `${Number(shownMonth.split('-')[1])}월 가계부`;
   const line = $('#syncLine');
   if (s.mode === 'cloud') {
     if (s.syncError) {
@@ -227,10 +262,11 @@ function renderNav() {
 
 function goTab(tab) {
   ui.tab = tab;
-  for (const name of ['home', 'tx', 'add', 'settings']) {
+  for (const name of ['home', 'calendar', 'tx', 'add', 'settings']) {
     $(`#view-${name}`).hidden = name !== tab;
   }
   renderNav();
+  renderHeader();
   window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
   if (tab === 'settings') syncSettingsFields();
   if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
@@ -337,6 +373,242 @@ function renderHome() {
   const plan = st.totalBudget + st.fixedBudget;
   $('#homeFoot').textContent = `${monthLabelOf(ui.month)} 총 계획 ${won(plan)} (일상 ${num(st.totalBudget)} + 고정 ${num(st.fixedBudget)}) · 내역 ${st.count}건`;
   renderHeader();
+}
+
+/* ------------------------------------------------------------------ */
+/* 캘린더                                                             */
+/* ------------------------------------------------------------------ */
+
+const CAL_DOW = ['일', '월', '화', '수', '목', '금', '토'];
+
+/** 항목별 색 — 라이트·다크 모두에서 구분되는 팔레트 */
+const CAT_COLORS = {
+  food: '#2F6BFF',
+  transport: '#00B5AD',
+  car: '#FF9F1C',
+  cafe: '#A45DEB',
+  leisure: '#F25C66',
+  mart: '#3FBF6A',
+  online: '#FF7BA9',
+  living: '#7A8AA0',
+  fashion: '#D94FD0',
+  health: '#8BC34A',
+  education: '#5C6BC0',
+  service: '#26C6DA',
+  tax: '#C08457',
+  etc: '#B8C1CC',
+};
+
+function todayKey() {
+  return dateKey(new Date());
+}
+
+/** 달 이동 시 선택 날짜 정리 — 이번 달이면 오늘을 골라 둔다. */
+function syncCalSel() {
+  const month = ui.calMonth || ui.month;
+  const key = todayKey();
+  ui.calSel = key.slice(0, 7) === month ? key : null;
+  ui.donutCat = null;
+}
+
+function renderCalendar() {
+  const month = ui.calMonth || ui.month;
+  const { year, month: m, start, end } = monthBounds(month);
+  const daysInMonth = Math.round((end - start) / 86400000);
+  const now = new Date();
+  const tKey = todayKey();
+  const isCurrent = month === tKey.slice(0, 7);
+  const isFuture = start > new Date(now.getFullYear(), now.getMonth(), 1);
+  const sums = daySums(month);
+
+  $('#calMonthLabel').textContent = monthLabelOf(month);
+  $('#calSumK').textContent = isCurrent ? '이번 달 지출' : `${m}월 지출`;
+
+  const total = txsOfMonth(month).reduce((s, t) => s + (t.status === 'cancel' ? -t.amount : t.amount), 0);
+  $('#calTotal').textContent = won(total);
+
+  // 무지출 일수 — 오늘을 포함해 이미 지난 날짜만 센다(미래 날짜는 비워 둔다)
+  const countable = isCurrent ? now.getDate() : isFuture ? 0 : daysInMonth;
+  let zeroDays = 0;
+  for (let d = 1; d <= countable; d += 1) {
+    const v = sums.get(`${month}-${pad2(d)}`) || 0;
+    if (!(v > 0)) zeroDays += 1;
+  }
+  const zeroBadge = $('#calZero');
+  if (isFuture) {
+    zeroBadge.textContent = '아직 시작 전';
+    zeroBadge.className = 'calzero muted-badge';
+  } else {
+    zeroBadge.textContent = `${isCurrent ? '이번 달' : `${m}월`} 무지출 🌵 ${zeroDays}일`;
+    zeroBadge.className = 'calzero';
+  }
+
+  let html = '';
+  for (let i = 0; i < start.getDay(); i += 1) html += '<span class="calcell blank" aria-hidden="true"></span>';
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    const key = `${month}-${pad2(d)}`;
+    const dow = new Date(year, m - 1, d).getDay();
+    const amount = sums.get(key) || 0;
+    const future = key > tKey;
+    const cls = ['calcell'];
+    if (dow === 0) cls.push('sun');
+    if (dow === 6) cls.push('sat');
+    if (future) cls.push('future');
+    if (key === tKey) cls.push('today');
+    if (amount > 0) cls.push('spent');
+    if (ui.calSel === key) cls.push('sel');
+
+    let inner;
+    if (future) inner = '';
+    else if (!(amount > 0)) inner = '<span class="calcactus" aria-label="무지출">🌵</span>';
+    else inner = `<span class="calamt">${shortWon(amount)}</span>`;
+
+    const label = `${m}월 ${d}일 ${CAL_DOW[dow]}요일${future ? '' : `, ${amount > 0 ? won(amount) : '지출 없음'}`}`;
+    html += `<button class="${cls.join(' ')}" data-act="cal-day" data-key="${key}" aria-label="${esc(label)}" aria-pressed="${ui.calSel === key}">
+      <span class="caldate">${d}</span>${inner}</button>`;
+  }
+  $('#calGrid').innerHTML = html;
+
+  renderCalDay(month);
+  renderDonut(month);
+}
+
+function renderCalDay(month) {
+  const card = $('#calDayCard');
+  const key = ui.calSel;
+  if (!key || !key.startsWith(`${month}-`)) {
+    card.hidden = true;
+    $('#calDayList').innerHTML = '';
+    return;
+  }
+  const list = store.state.txs
+    .filter((t) => dateKey(new Date(t.occurred_at)) === key)
+    .sort((a, b) => new Date(b.occurred_at) - new Date(a.occurred_at));
+  const sum = list.reduce((s, t) => s + (t.status === 'cancel' ? -t.amount : t.amount), 0);
+  const date = new Date(`${key}T00:00:00`);
+
+  card.hidden = false;
+  $('#calDayTitle').textContent = `${date.getMonth() + 1}월 ${date.getDate()}일 (${CAL_DOW[date.getDay()]})`;
+  $('#calDaySum').textContent = list.length ? `${won(sum)} · ${list.length}건` : '지출 없음';
+
+  if (!list.length) {
+    $('#calDayList').innerHTML = `<div class="empty calempty">
+      <p>🌵 지출 없이 보낸 날</p>
+      <p class="hint">선인장이 한 그루 자랐어요.</p></div>`;
+    return;
+  }
+
+  $('#calDayList').innerHTML = list
+    .map((t) => {
+      const cat = CATEGORY_MAP[t.category] || { emoji: '•', name: '기타' };
+      const cardInfo = CARDS[t.card] || CARDS.other;
+      const cancel = t.status === 'cancel';
+      return `<button class="tx ${cancel ? 'cancel' : ''}" data-act="tx" data-id="${t.id}">
+        <span class="tx-emoji">${cat.emoji}</span>
+        <span class="tx-main">
+          <b>${esc(t.merchant || '(가맹점 없음)')}</b>
+          <span>${esc(cat.name)} · ${esc(cardInfo.short)} · ${fmtWhen(t.occurred_at)}</span>
+        </span>
+        <span class="tx-amt">${cancel ? '-' : ''}${won(t.amount)}</span>
+      </button>`;
+    })
+    .join('');
+}
+
+/* ------------------------------------------------------------------ */
+/* 도넛 차트                                                          */
+/* ------------------------------------------------------------------ */
+
+function donutSegments(month) {
+  const byCat = new Map();
+  for (const t of txsOfMonth(month)) {
+    const sign = t.status === 'cancel' ? -1 : 1;
+    const amount = sign * (Number(t.amount) || 0);
+    if (amount <= 0) continue;
+    const id = t.category || 'etc';
+    byCat.set(id, (byCat.get(id) || 0) + amount);
+  }
+  const segs = [];
+  for (const c of CATEGORIES) {
+    const amount = byCat.get(c.id) || 0;
+    if (amount > 0) segs.push({ id: c.id, name: c.name, emoji: c.emoji, amount, color: CAT_COLORS[c.id] || CAT_COLORS.etc });
+  }
+  for (const [id, amount] of byCat) {
+    if (CATEGORY_MAP[id] || !(amount > 0)) continue;
+    const fixed = FIXED_MAP[id];
+    segs.push({ id, name: fixed ? fixed.name : '기타', emoji: fixed ? fixed.emoji : '•', amount, color: '#8E9AAF' });
+  }
+  segs.sort((a, b) => b.amount - a.amount);
+  return { segs, total: segs.reduce((s, x) => s + x.amount, 0), count: txsOfMonth(month).length };
+}
+
+function renderDonut(month) {
+  const svg = $('#donutSvg');
+  const center = $('#donutCenter');
+  const legend = $('#donutLegend');
+  const foot = $('#donutFoot');
+  $('#donutMonth').textContent = monthLabelOf(month);
+
+  const { segs, total, count } = donutSegments(month);
+  const sel = segs.find((s) => s.id === ui.donutCat) || null;
+  if (!sel) ui.donutCat = null;
+
+  if (!segs.length || total <= 0) {
+    svg.innerHTML = `
+      <circle class="dtrack" cx="100" cy="100" r="72"></circle>
+      <circle cx="100" cy="100" r="72" fill="none" stroke="var(--line)" stroke-width="26" stroke-dasharray="1 6" stroke-linecap="round"></circle>`;
+    center.innerHTML = `<span class="dc-k">${monthLabelOf(month)}</span><span class="dc-v" style="font-size:15px">🌵 지출 없음</span>`;
+    legend.innerHTML = '';
+    foot.textContent = '';
+    return;
+  }
+
+  const CX = 100;
+  const CY = 100;
+  const R = 72;
+  const C = 2 * Math.PI * R;
+  const gap = segs.length > 1 ? 2.8 : 0;
+  let offset = 0;
+  let rings = '';
+  for (const s of segs) {
+    const len = (s.amount / total) * C;
+    const dash = Math.max(0.6, len - gap);
+    const cls = ['dseg'];
+    if (sel && sel.id !== s.id) cls.push('dim');
+    if (sel && sel.id === s.id) cls.push('on');
+    rings += `<circle class="${cls.join(' ')}" cx="${CX}" cy="${CY}" r="${R}" stroke="${s.color}" stroke-dasharray="${dash.toFixed(2)} ${(C - dash).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${CX} ${CY})" data-act="donut-cat" data-cat="${s.id}"><title>${esc(s.name)} ${won(s.amount)} · ${Math.round((s.amount / total) * 100)}%</title></circle>`;
+    offset += len;
+  }
+  svg.innerHTML = `<circle class="dtrack" cx="${CX}" cy="${CY}" r="${R}"></circle>${rings}`;
+
+  if (sel) {
+    center.innerHTML = `<span class="dc-k">${sel.emoji} ${esc(sel.name)}</span>
+      <b class="dc-v">${num(sel.amount)}<i>원</i></b>
+      <span class="dc-sub">전체의 ${Math.round((sel.amount / total) * 100)}%</span>`;
+  } else {
+    center.innerHTML = `<span class="dc-k">총 지출</span>
+      <b class="dc-v">${num(total)}<i>원</i></b>
+      <span class="dc-sub">${segs.length}개 항목 · ${count}건</span>`;
+  }
+
+  legend.innerHTML = segs
+    .map((s) => {
+      const share = Math.round((s.amount / total) * 100);
+      const on = sel && sel.id === s.id;
+      return `<li><button class="dlrow${on ? ' on' : ''}" data-act="donut-cat" data-cat="${s.id}" aria-pressed="${Boolean(on)}">
+        <span class="dot" style="background:${s.color}"></span>
+        <span class="dl-name">${s.emoji} ${esc(s.name)}</span>
+        <span class="dl-amt">${num(s.amount)}원</span>
+        <span class="dl-pct">${share}%</span>
+      </button></li>`;
+    })
+    .join('');
+
+  const zeroCats = CATEGORIES.length - segs.filter((s) => CATEGORY_MAP[s.id]).length;
+  foot.textContent =
+    zeroCats > 0
+      ? `지출이 아직 없는 항목 ${zeroCats}개 · 항목을 누르면 비중이 강조돼요`
+      : '항목을 누르면 비중이 강조돼요';
 }
 
 /* ------------------------------------------------------------------ */
@@ -774,8 +1046,25 @@ const actions = {
     const [y, m] = ui.month.split('-').map(Number);
     const d = new Date(y, m - 1 + Number(el.dataset.dir), 1);
     ui.month = store.monthKey(d);
+    ui.calMonth = ui.month;
+    syncCalSel();
     store.saveSettings({ month: ui.month });
     renderAll();
+  },
+  'cal-month': (el) => {
+    ui.calMonth = monthAdd(ui.calMonth || ui.month, Number(el.dataset.dir));
+    syncCalSel();
+    renderCalendar();
+  },
+  'cal-day': (el) => {
+    const key = el.dataset.key;
+    ui.calSel = ui.calSel === key ? null : key;
+    renderCalendar();
+  },
+  'donut-cat': (el) => {
+    const id = el.dataset.cat;
+    ui.donutCat = ui.donutCat === id ? null : id;
+    renderDonut(ui.calMonth || ui.month);
   },
   theme: () => {
     const order = ['auto', 'light', 'dark'];
@@ -983,7 +1272,7 @@ function bindEvents() {
 
   window.addEventListener('hashchange', () => {
     const tab = location.hash.replace('#', '');
-    if (['home', 'tx', 'add', 'settings'].includes(tab) && tab !== ui.tab) goTab(tab);
+    if (['home', 'calendar', 'tx', 'add', 'settings'].includes(tab) && tab !== ui.tab) goTab(tab);
   });
 
   document.addEventListener('visibilitychange', () => {
@@ -999,6 +1288,7 @@ function renderAll() {
   applyTheme();
   renderHeader();
   renderHome();
+  renderCalendar();
   renderTx();
   renderNav();
   if (ui.tab === 'settings') syncSettingsFields();
@@ -1013,10 +1303,12 @@ async function boot() {
 
   await store.init();
   ui.month = store.state.settings.month || store.monthKey();
+  ui.calMonth = ui.month;
+  syncCalSel();
   store.subscribe(renderAll);
 
   const tab = location.hash.replace('#', '');
-  goTab(['home', 'tx', 'add', 'settings'].includes(tab) ? tab : 'home');
+  goTab(['home', 'calendar', 'tx', 'add', 'settings'].includes(tab) ? tab : 'home');
 
   // 아이폰 Safari에서 홈 화면에 담기 전에 한 번만 안내
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) && navigator.maxTouchPoints > 0;
@@ -1031,11 +1323,11 @@ async function boot() {
   renderAll();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=8').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=9').catch(() => {});
   }
 
   // 디버그·검증용 훅 (앱 동작에는 영향 없음)
-  window.CBL = { parseCardText, classifyMerchant, store, ui, renderAll };
+  window.CBL = { parseCardText, classifyMerchant, store, ui, renderAll, renderCalendar, renderDonut, shortWon, daySums, goTab };
 }
 
 boot();
