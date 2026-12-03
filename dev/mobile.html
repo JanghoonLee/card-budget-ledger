@@ -44,27 +44,35 @@
         var f = document.getElementById('app');
         f.src = '../index.html?v=' + (p.get('v') || 'v9c') + '#' + (p.get('tab') || 'calendar');
         f.addEventListener('load', function () {
-          try {
+          var tries = 0;
+          var timer = setInterval(function () {
+            tries += 1;
             var w = f.contentWindow;
-            if (!w || !w.CBL) return;
-            if (p.get('theme')) w.CBL.store.saveSettings({ theme: p.get('theme') });
-            if (p.get('month')) {
-              w.CBL.ui.calMonth = p.get('month');
-              w.CBL.ui.calSel = null;
-              w.CBL.renderCalendar();
+            if (!w || !w.CBL) {
+              if (tries > 40) clearInterval(timer);
+              return;
             }
-            if (p.get('day')) {
-              w.CBL.ui.calSel = p.get('day');
-              w.CBL.renderCalendar();
+            clearInterval(timer);
+            try {
+              if (p.get('theme')) w.CBL.store.saveSettings({ theme: p.get('theme') });
+              if (p.get('month')) {
+                w.CBL.ui.calMonth = p.get('month');
+                w.CBL.ui.calSel = null;
+                w.CBL.renderCalendar();
+              }
+              if (p.get('day')) {
+                w.CBL.ui.calSel = p.get('day');
+                w.CBL.renderCalendar();
+              }
+              if (p.get('cat')) {
+                w.CBL.ui.donutCat = p.get('cat');
+                w.CBL.renderDonut(w.CBL.ui.calMonth);
+              }
+              if (p.get('y')) w.scrollTo(0, Number(p.get('y')) || 0);
+            } catch (e) {
+              console.error(e);
             }
-            if (p.get('cat')) {
-              w.CBL.ui.donutCat = p.get('cat');
-              w.CBL.renderDonut(w.CBL.ui.calMonth);
-            }
-            if (p.get('y')) w.scrollTo(0, Number(p.get('y')) || 0);
-          } catch (e) {
-            console.error(e);
-          }
+          }, 100);
         });
       })();
     </script>
