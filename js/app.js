@@ -12,8 +12,8 @@ import {
   parseCardText,
   classifyMerchant,
   SAMPLES,
-} from './parser.js?v=10';
-import * as store from './store.js?v=10';
+} from './parser.js?v=11';
+import * as store from './store.js?v=11';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -496,13 +496,22 @@ function renderCalDay(month) {
     .sort((a, b) => new Date(b.occurred_at) - new Date(a.occurred_at));
   const sum = list.reduce((s, t) => s + (t.status === 'cancel' ? -t.amount : t.amount), 0);
   const date = new Date(`${key}T00:00:00`);
+  const future = key > todayKey();
 
   card.hidden = false;
   $('#calDayTitle').textContent = `${date.getMonth() + 1}월 ${date.getDate()}일 (${CAL_DOW[date.getDay()]})`;
-  $('#calDaySum').textContent = list.length ? `${won(sum)} · ${list.length}건` : '지출 없음';
+  $('#calDaySum').textContent = future
+    ? '아직 오지 않은 날'
+    : list.length
+      ? `${won(sum)} · ${list.length}건`
+      : '지출 없음';
 
   if (!list.length) {
-    $('#calDayList').innerHTML = `<div class="empty calempty">
+    $('#calDayList').innerHTML = future
+      ? `<div class="empty calempty">
+      <p>아직 오지 않은 날</p>
+      <p class="hint">지출이 생기면 여기에 쌓여요.</p></div>`
+      : `<div class="empty calempty">
       <p>🌵 지출 없이 보낸 날</p>
       <p class="hint">선인장이 한 그루 자랐어요.</p></div>`;
     return;
@@ -1066,6 +1075,7 @@ const actions = {
     ui.calMonth = monthAdd(ui.calMonth || ui.month, Number(el.dataset.dir));
     syncCalSel();
     renderCalendar();
+    renderHeader();
   },
   'cal-day': (el) => {
     const key = el.dataset.key;
@@ -1334,7 +1344,7 @@ async function boot() {
   renderAll();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=10').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=11').catch(() => {});
   }
 
   // 디버그·검증용 훅 (앱 동작에는 영향 없음)
