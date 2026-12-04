@@ -173,6 +173,10 @@ export function classifyMerchant(merchant, rules = []) {
   const learned = matchMerchantRule(merchant, rules);
   if (learned) return learned;
 
+  // 'cafe'가 독립된 낱말로 들어간 상호(예: 현대그린푸드 cafe 1995)는 카페로 본다.
+  // ('푸드'가 식비 키워드에 먼저 걸리는 것을 막는다. cafe24 같은 붙임말은 제외)
+  if (/(^|[^a-z0-9])cafe([^a-z0-9]|$)/.test(hay)) return 'cafe';
+
   // 2순위: 기본 키워드 사전
   for (const [cat, keywords] of RULES) {
     for (const kw of keywords) {
@@ -279,6 +283,17 @@ function brandTrim(candidate) {
   return candidate;
 }
 
+/** "카드명 | 가맹점"에서 파이프 뒤 가맹점을 그대로 살린다 — (주)·지점 번호를 지우지 않는다. */
+function pipeMerchant(line) {
+  let s = String(line || '').split('|').pop();
+  s = s
+    .replace(/(토스뱅크|토스|현대카드|우리카드|KB국민|국민카드|신한카드|삼성카드|체크카드|신용카드)\s*/g, ' ')
+    .replace(/\s*(결제|승인|일시불|할부|정상|취소|환불)\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return s.slice(0, 40);
+}
+
 function merchantCandidates(raw) {
   const flat = String(raw || '').replace(/\r/g, ' ').replace(/[ \t]+/g, ' ');
   const out = [];
@@ -286,6 +301,13 @@ function merchantCandidates(raw) {
     const c = cleanMerchant(s);
     if (c && c.replace(/[^가-힣a-zA-Z]/g, '').length >= 2) out.push(c);
   };
+
+  // "카드명 | 가맹점" (토스 앱 결제 팝업: "토스뱅크 체크카드 | (주)현대그린푸드 cafe 1995")
+  for (const line of String(raw || '').split('\n')) {
+    if (!line.includes('|')) continue;
+    const c = pipeMerchant(line);
+    if (c && c.replace(/[^가-힣a-zA-Z]/g, '').length >= 2) out.push(c);
+  }
 
   // "스타벅스에서 5,000원을 결제했어요"
   for (const m of flat.matchAll(/([0-9A-Za-z가-힣&().\s]{2,40}?)에서\s*(?:[0-9][0-9,]*\s*원|결제)/g)) add(m[1]);
@@ -435,6 +457,10 @@ export const SAMPLES = [
   {
     label: '토스 앱 알림',
     text: '스타벅스에서 5,000원을 결제했어요',
+  },
+  {
+    label: '토스 앱 결제 팝업',
+    text: '6,000원 결제\n토스뱅크 체크카드 | (주)현대그린푸드 cafe 1995\n잔액 48,729원',
   },
   {
     label: 'KB스타뱅킹',

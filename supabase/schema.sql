@@ -181,7 +181,20 @@ begin
   lines := string_to_array(replace(t, chr(13), ''), chr(10));
   n := coalesce(array_length(lines, 1), 0);
 
-  -- 2) 금액이 있는 줄의 다음 줄 (현대카드 문자 형태)
+  -- 2) 카드명 | 가맹점 (토스 앱 결제 팝업: "토스뱅크 체크카드 | (주)현대그린푸드 cafe 1995")
+  for i in 1 .. n loop
+    if lines[i] ~ '\|' then
+      cand := btrim(regexp_replace(lines[i], '^.*\|', ''));
+      cand := btrim(regexp_replace(cand, '(토스뱅크|토스|현대카드|우리카드|KB국민|국민카드|신한카드|삼성카드|체크카드|신용카드)', ' ', 'g'));
+      cand := btrim(regexp_replace(cand, '(결제|승인|일시불|할부|정상|취소|환불)', ' ', 'g'));
+      cand := btrim(regexp_replace(cand, '[[:space:]]+', ' ', 'g'));
+      if cand <> '' and cand ~ '[가-힣A-Za-z]' and cand !~ '누적|잔액' then
+        return cand;
+      end if;
+    end if;
+  end loop;
+
+  -- 3) 금액이 있는 줄의 다음 줄 (현대카드 문자 형태)
   for i in 1 .. n loop
     if lines[i] ~ '[0-9,]+[[:space:]]*원' and i < n then
       cand := btrim(lines[i + 1]);
@@ -193,7 +206,7 @@ begin
     end if;
   end loop;
 
-  -- 2-1) 금액 뒤 같은 줄에 붙은 가맹점 (KB스타뱅킹 한 줄 알림: "KB스타뱅킹 출금 150,000원 PAYCO결제")
+  -- 4) 금액 뒤 같은 줄에 붙은 가맹점 (KB스타뱅킹 한 줄 알림: "KB스타뱅킹 출금 150,000원 PAYCO결제")
   for i in 1 .. n loop
     cand := (regexp_match(lines[i], '[0-9,]+[[:space:]]*원[[:space:]]*(.+)$'))[1];
     if cand is not null then
@@ -207,7 +220,7 @@ begin
     end if;
   end loop;
 
-  -- 3) "OO에서 5,000원을 결제했어요"
+  -- 5) "OO에서 5,000원을 결제했어요"
   cand := (regexp_match(t, '([0-9A-Za-z가-힣&().[:space:]]{2,40}?)에서[[:space:]]*[0-9,]+[[:space:]]*원'))[1];
   if cand is not null then
     cand := btrim(regexp_replace(cand, '(현대카드|우리카드|토스뱅크|체크카드|신용카드|카드)', ' ', 'g'));
@@ -216,7 +229,7 @@ begin
     end if;
   end if;
 
-  -- 4) 뒤에서부터: 한글이 있고 메타 단어가 아닌 줄
+  -- 6) 뒤에서부터: 한글이 있고 메타 단어가 아닌 줄
   for i in reverse n .. 1 loop
     cand := btrim(lines[i]);
     if cand ~ '[가-힣]'
@@ -271,6 +284,8 @@ begin
   end if;
 
   -- 2순위: 기본 키워드 사전
+  -- 'cafe'가 독립된 낱말로 들어간 상호(예: 현대그린푸드 cafe 1995)는 카페 ('푸드'보다 먼저)
+  if m ~ '(^|[^a-z0-9])cafe([^a-z0-9]|$)' then return 'cafe'; end if;
   if m ~ '쿠팡이츠|배달의민족|배민|요기요|땡겨요' then return 'food'; end if;
   if m ~ 'abc마트|무신사|유니클로' then return 'fashion'; end if;
   if m ~ '이마트24|gs25|씨유|세븐일레븐|cu' then return 'mart'; end if;
