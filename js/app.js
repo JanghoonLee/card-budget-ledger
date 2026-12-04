@@ -6,6 +6,7 @@ import {
   CATEGORIES,
   FIXED_ITEMS,
   CARDS,
+  CARD_IDS,
   CATEGORY_MAP,
   FIXED_MAP,
   DEFAULT_BUDGET,
@@ -13,8 +14,8 @@ import {
   classifyMerchant,
   matchMerchantRule,
   SAMPLES,
-} from './parser.js?v=13';
-import * as store from './store.js?v=13';
+} from './parser.js?v=14';
+import * as store from './store.js?v=14';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -316,7 +317,7 @@ function renderHome() {
   $('#sDaily').textContent = st.daily > 0 ? won(st.daily) : '—';
   $('#sDays').textContent = st.daysLeft > 0 ? `${st.daysLeft}일` : '—';
 
-  // 카드별 (우리·토스·현대 기본 표시 + 기타는 사용 시 표시)
+  // 카드별 (우리·토스·현대·국민 기본 표시 + 기타는 사용 시 표시)
   const cards = Object.keys(CARDS).filter((id) => id !== 'other' || Math.abs(st.cardTotals[id] || 0) > 0);
   $('#cardStats').innerHTML = cards.length
     ? cards
@@ -654,7 +655,7 @@ function filteredTxs() {
 function renderChips() {
   const st = summarize(ui.month);
   const items = [{ id: 'all', short: '전체', amount: st.spent }];
-  for (const id of ['woori', 'toss', 'hyundai', 'other']) {
+  for (const id of CARD_IDS) {
     const amount = st.cardTotals[id] || 0;
     items.push({ id, short: CARDS[id].short, amount });
   }
@@ -713,7 +714,7 @@ function fillSelects() {
   $('#catFilter').innerHTML =
     `<option value="all">전체 항목</option>` +
     CATEGORIES.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
-  $('#mCard').innerHTML = ['woori', 'toss', 'hyundai', 'other']
+  $('#mCard').innerHTML = CARD_IDS
     .map((id) => `<option value="${id}">${esc(CARDS[id].name)}</option>`)
     .join('');
   $('#catFilter').value = ui.cat;
@@ -739,7 +740,7 @@ function renderParseCard() {
         ${CATEGORIES.map((c) => `<option value="${c.id}" ${c.id === r.category ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
       </select></label>
       <label>카드<select id="pCard" class="select">
-        ${['woori', 'toss', 'hyundai', 'other'].map((id) => `<option value="${id}" ${id === r.card ? 'selected' : ''}>${esc(CARDS[id].name)}</option>`).join('')}
+        ${CARD_IDS.map((id) => `<option value="${id}" ${id === r.card ? 'selected' : ''}>${esc(CARDS[id].name)}</option>`).join('')}
       </select></label>
     </div>
     <p class="parsemeta">${fmtWhen(r.occurredAt)} · ${r.status === 'cancel' ? '취소' : '승인'} · 분류 신뢰도 ${Math.round(r.confidence * 100)}%${source}</p>
@@ -899,7 +900,7 @@ function openTxSheet(id) {
         ${CATEGORIES.map((c) => `<option value="${c.id}" ${c.id === t.category ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
       </select></label>
       <label>카드<select id="eCard" class="select">
-        ${['woori', 'toss', 'hyundai', 'other'].map((id2) => `<option value="${id2}" ${id2 === t.card ? 'selected' : ''}>${esc(CARDS[id2].name)}</option>`).join('')}
+        ${CARD_IDS.map((id2) => `<option value="${id2}" ${id2 === t.card ? 'selected' : ''}>${esc(CARDS[id2].name)}</option>`).join('')}
       </select></label>
       <label>일시<input id="eWhen" class="input" type="datetime-local" value="${toLocalInput(t.occurred_at)}"></label>
       <label>메모<input id="eMemo" class="input" value="${esc(t.memo)}"></label>
@@ -1375,7 +1376,7 @@ async function boot() {
   renderAll();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=13').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=14').catch(() => {});
   }
 
   // 디버그·검증용 훅 (앱 동작에는 영향 없음)

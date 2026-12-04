@@ -1,5 +1,5 @@
 /**
- * 한국 카드 결제 문자/알림 파서 (우리카드 · 토스뱅크 · 현대카드 + 기타)
+ * 한국 카드·계좌 결제 문자/알림 파서 (우리카드 · 토스뱅크 · 현대카드 · KB국민 + 기타)
  * - 아이폰 단축어가 넘겨주는 알림/문자 원문(raw_text)을 금액·카드·가맹점·일시로 나눈다.
  * - 가맹점명을 보고 14개 예산 항목으로 자동 분류한다.
  */
@@ -8,10 +8,14 @@ export const CARDS = {
   woori: { id: 'woori', name: '우리카드', short: '우리', color: '#0B4FBF' },
   toss: { id: 'toss', name: '토스뱅크', short: '토스', color: '#3182F6' },
   hyundai: { id: 'hyundai', name: '현대카드', short: '현대', color: '#00A5A8' },
+  kb: { id: 'kb', name: 'KB국민', short: '국민', color: '#F5A600' },
   other: { id: 'other', name: '기타 카드', short: '기타', color: '#8B95A1' },
 };
 
-export const CARD_ORDER = ['all', 'woori', 'toss', 'hyundai', 'other'];
+export const CARD_ORDER = ['all', 'woori', 'toss', 'hyundai', 'kb', 'other'];
+
+/** 필터·선택 상자에 쓰는 카드 목록 ('all' 제외) */
+export const CARD_IDS = CARD_ORDER.filter((id) => id !== 'all');
 
 /** 2026년 12월 확정 예산 (일상 700,000원 · 14개 항목) */
 export const CATEGORIES = [
@@ -181,6 +185,8 @@ export function classifyMerchant(merchant, rules = []) {
 /** 카드사 판별 */
 export function detectCard(raw) {
   const t = String(raw || '');
+  // KB국민은행(KB스타뱅킹) 알림: "출금 150,000원 / PAYCO결제 / 671402-**-***342"
+  if (/KB\s*스타뱅킹|KB국민|국민카드|국민은행|671402-|(^|[^A-Za-z0-9])KB([^A-Za-z0-9]|$)/i.test(t)) return 'kb';
   if (/현대카드|현대\s*카드|hyundai/i.test(t)) return 'hyundai';
   if (/우리카드|우리\s*카드|woori/i.test(t)) return 'woori';
   if (/토스뱅크|토스\s*카드|토스카드|toss/i.test(t)) return 'toss';
@@ -221,7 +227,7 @@ export function cleanMerchant(input) {
     .replace(/\r/g, '\n')
     .replace(/\[[^\]]*\]/g, ' ')
     .replace(/[•·*#!$%^&_=+<>{}[\]|]/g, ' ')
-    .replace(/(현대카드|우리카드|토스뱅크|신한카드|신한|국민카드|삼성카드|하나카드|롯데카드|농협카드|비씨카드|bc카드|카카오뱅크|케이뱅크|토스)/gi, ' ')
+    .replace(/(KB\s*스타뱅킹|KB국민|국민은행|현대카드|우리카드|토스뱅크|신한카드|신한|국민카드|삼성카드|하나카드|롯데카드|농협카드|비씨카드|bc카드|카카오뱅크|케이뱅크|토스)/gi, ' ')
     .replace(/\(주\)|（주）|주식회사/g, ' ');
 
   const kept = [];
@@ -429,6 +435,10 @@ export const SAMPLES = [
   {
     label: '토스 앱 알림',
     text: '스타벅스에서 5,000원을 결제했어요',
+  },
+  {
+    label: 'KB스타뱅킹',
+    text: '출금 150,000원\nPAYCO결제\n671402-**-***342\n잔액 291,882원',
   },
   {
     label: '승인취소',
