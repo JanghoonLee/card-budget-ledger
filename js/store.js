@@ -7,7 +7,7 @@
  *   - 처음 연결할 때 앱이 토큰을 만들어 claim_app_token RPC로 등록한다.
  */
 
-import { DEFAULT_BUDGET, CATEGORIES, FIXED_ITEMS, CARDS, catName } from './parser.js?v=14';
+import { DEFAULT_BUDGET, CATEGORIES, FIXED_ITEMS, CARDS, catName } from './parser.js?v=15';
 
 const LS = {
   settings: 'cbl.settings.v1',

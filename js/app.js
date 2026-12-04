@@ -14,8 +14,8 @@ import {
   classifyMerchant,
   matchMerchantRule,
   SAMPLES,
-} from './parser.js?v=14';
-import * as store from './store.js?v=14';
+} from './parser.js?v=15';
+import * as store from './store.js?v=15';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -1376,7 +1376,7 @@ async function boot() {
   renderAll();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=14').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=15').catch(() => {});
   }
 
   // 디버그·검증용 훅 (앱 동작에는 영향 없음)
