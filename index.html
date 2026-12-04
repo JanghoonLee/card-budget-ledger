@@ -17,7 +17,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="가계부" />
     <meta name="format-detection" content="telephone=no" />
-    <link rel="stylesheet" href="css/styles.css?v=12" />
+    <link rel="stylesheet" href="css/styles.css?v=13" />
   </head>
   <body>
     <div class="app">
@@ -71,14 +71,6 @@
 
             <section class="card">
               <div class="card-head">
-                <h2>카드별 사용</h2>
-                <button class="link" data-act="goto" data-tab="tx">내역</button>
-              </div>
-              <div class="cardstats" id="cardStats"></div>
-            </section>
-
-            <section class="card">
-              <div class="card-head">
                 <h2>항목별 예산</h2>
                 <button class="link" data-act="budget">예산 수정</button>
               </div>
@@ -92,6 +84,14 @@
               </div>
               <ul class="fixedlist" id="fixedList"></ul>
               <p class="hint">일상 예산과 따로 계산합니다. 항목을 누르면 금액을 바꿀 수 있어요.</p>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>카드별 사용</h2>
+                <button class="link" data-act="goto" data-tab="tx">내역</button>
+              </div>
+              <div class="cardstats" id="cardStats"></div>
             </section>
 
             <p class="foot" id="homeFoot"></p>
@@ -303,6 +303,6 @@
     </div>
     <div class="toast" id="toast" hidden></div>
 
-    <script type="module" src="js/app.js?v=12"></script>
+    <script type="module" src="js/app.js?v=13"></script>
   </body>
 </html>
